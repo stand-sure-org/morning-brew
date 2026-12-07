@@ -61,6 +61,10 @@ class AuditPort(Protocol):
         """Return events for ``package`` in append order."""
         ...
 
+    def all_events(self) -> list[AuditEvent]:
+        """Return every readable event in append order."""
+        ...
+
 
 class NotifierPort(Protocol):
     def notify(self, summary: Summary, *, urgent: bool) -> None: ...

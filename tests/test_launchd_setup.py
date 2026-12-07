@@ -150,6 +150,10 @@ def test_setup_keeps_existing_hash_and_existing_taps(tmp_path):
     d = tmp_path / "state"
     run_setup(_snap(), {"awscli": "new"}, seen, d, lambda t: True)
     assert seen.caveat_hash("awscli") == "old"
+    # Re-running with a different snapshot never wipes previously trusted taps
+    other = make_snapshot(make_candidate("buf", tap="bufbuild/buf"))
+    run_setup(other, {"awscli": "new"}, seen, d, lambda t: True)
+    assert read_trusted_taps(d) == {"jandedobbeleer/oh-my-posh", "bufbuild/buf"}
 
 
 def test_confirmation_includes_digest_hint(tmp_path):
@@ -187,7 +191,15 @@ def test_plist_start_interval_is_configurable(tmp_path):
 # --- I4: the `setup` command ----------------------------------------------------
 
 
-def _setup(tmp_path, answers, digest=None, digest_exc=None):
+def _setup(
+    tmp_path,
+    answers,
+    digest=None,
+    digest_exc=None,
+    installed_taps=None,
+    config_trusted_taps=frozenset(),
+    snapshot_fn=_snap,
+):
     from morning_brew.setup import setup_command
 
     out: list[str] = []
@@ -208,7 +220,7 @@ def _setup(tmp_path, answers, digest=None, digest_exc=None):
 
     seen = FakeSeen()
     rc = setup_command(
-        snapshot=_snap,
+        snapshot=snapshot_fn,
         installed_caveats=lambda: {"awscli": "caveat"},
         seen=seen,
         state_dir=tmp_path / "state",
@@ -216,20 +228,90 @@ def _setup(tmp_path, answers, digest=None, digest_exc=None):
         say=out.append,
         ollama_digest=probe,
         model="qwen3:4b",
+        installed_taps=installed_taps,
+        config_trusted_taps=config_trusted_taps,
     )
     return rc, out, asked, seen
 
 
-def test_setup_command_confirmed_with_y(tmp_path):
-    rc, out, asked, seen = _setup(tmp_path, ["y"])
+def test_setup_command_bulk_all_confirmed_with_y(tmp_path):
+    taps = lambda: {  # noqa: E731
+        "bufbuild/buf": ("buf",),
+        "jandedobbeleer/oh-my-posh": ("oh-my-posh",),
+        "vectordotdev/brew": ("vector",),
+    }
+
+    def must_not_call_snapshot():
+        raise AssertionError("snapshot() must not run when installed_taps is given")
+
+    rc, out, asked, seen = _setup(
+        tmp_path, ["a", "y"], installed_taps=taps, snapshot_fn=must_not_call_snapshot
+    )
     assert rc == 0
-    assert read_trusted_taps(tmp_path / "state") == {"jandedobbeleer/oh-my-posh"}
+    assert read_trusted_taps(tmp_path / "state") == {
+        "bufbuild/buf",
+        "jandedobbeleer/oh-my-posh",
+        "vectordotdev/brew",
+    }
     assert seen.caveat_hash("awscli") is not None
-    assert "[y/N]" in asked[0]
-    assert any("jandedobbeleer/oh-my-posh" in line for line in out)
+    assert any("[y/N]" in p for p in asked)
+    assert any("bufbuild/buf" in line and "vectordotdev/brew" in line for line in out)
 
 
-@pytest.mark.parametrize("answers", [[""], ["n"], ["yes please"], []])
+def test_setup_command_bulk_except_excludes_selected_taps(tmp_path):
+    taps = lambda: {  # noqa: E731
+        "alpha/one": ("a1",),
+        "beta/two": ("b2",),
+        "gamma/three": ("g3",),
+    }
+    rc, out, _, _ = _setup(tmp_path, ["e 2", "y"], installed_taps=taps)
+    assert rc == 0
+    assert read_trusted_taps(tmp_path / "state") == {"alpha/one", "gamma/three"}
+
+
+def test_setup_command_interactive_per_tap_and_remove(tmp_path):
+    from morning_brew.setup import write_trusted_taps
+
+    state_dir = tmp_path / "state"
+    write_trusted_taps(state_dir, ["alpha/one", "beta/two"])
+    taps = lambda: {  # noqa: E731
+        "alpha/one": ("a1",),
+        "beta/two": ("b2",),
+        "gamma/three": ("g3",),
+    }
+    # Interactive: keep alpha/one (Enter), untrust beta/two (n),
+    # trust gamma/three (y), then confirm y.
+    rc, out, _, _ = _setup(tmp_path, ["i", "", "n", "y", "y"], installed_taps=taps)
+    assert rc == 0
+    assert read_trusted_taps(state_dir) == {"alpha/one", "gamma/three"}
+
+    # Now use [r]emove to untrust #1 (alpha/one)
+    rc2, out2, _, _ = _setup(tmp_path, ["r 1", "y"], installed_taps=taps)
+    assert rc2 == 0
+    assert read_trusted_taps(state_dir) == {"gamma/three"}
+    assert any("untrust these taps: alpha/one" in line for line in out2)
+
+
+def test_setup_command_interactive_all_remaining_and_quit(tmp_path):
+    taps = lambda: {  # noqa: E731
+        "alpha/one": ("a1",),
+        "beta/two": ("b2",),
+        "gamma/three": ("g3",),
+    }
+    rc, _, _, _ = _setup(tmp_path, ["i", "n", "a", "y"], installed_taps=taps)
+    assert rc == 0
+    assert read_trusted_taps(tmp_path / "state") == {"beta/two", "gamma/three"}
+
+    # Quitting mid-interactive writes nothing
+    rc_q, out_q, _, _ = _setup(tmp_path, ["i", "q"], installed_taps=taps)
+    assert rc_q == 0
+    assert read_trusted_taps(tmp_path / "state") == {"beta/two", "gamma/three"}
+    assert any("nothing written" in line for line in out_q)
+
+
+@pytest.mark.parametrize(
+    "answers", [[""], ["n"], ["q"], ["a", "n"], ["a", "yes please"], []]
+)
 def test_setup_command_anything_but_y_declines(tmp_path, answers):
     rc, out, _, seen = _setup(tmp_path, answers)
     assert rc == 0
@@ -239,7 +321,7 @@ def test_setup_command_anything_but_y_declines(tmp_path, answers):
 
 
 def test_setup_command_prints_ollama_digest_hint_when_up(tmp_path):
-    _, out, _, _ = _setup(tmp_path, ["n"], digest="b" * 64)
+    _, out, _, _ = _setup(tmp_path, ["a", "n"], digest="b" * 64)
     text = "\n".join(out)
     assert "local_digest" in text and "sha256:" + "b" * 64 in text
 
@@ -247,5 +329,5 @@ def test_setup_command_prints_ollama_digest_hint_when_up(tmp_path):
 def test_setup_command_no_hint_when_ollama_down(tmp_path):
     from morning_brew.domain import ModelUnavailable
 
-    _, out, _, _ = _setup(tmp_path, ["n"], digest_exc=ModelUnavailable("down"))
+    _, out, _, _ = _setup(tmp_path, ["a", "n"], digest_exc=ModelUnavailable("down"))
     assert "local_digest" not in "\n".join(out)

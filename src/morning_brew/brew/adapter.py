@@ -101,6 +101,22 @@ class BrewCli:
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise BrewParseError(f"unreadable brew output: {exc!r}") from exc
 
+    def installed_taps(self) -> dict[str, tuple[str, ...]]:
+        """Installed non-core formula taps -> sorted formula names. Read-only."""
+        try:
+            info = json.loads(self._read(["info", "--json=v2", "--installed"]))
+            by_tap: dict[str, set[str]] = {}
+            for f in info["formulae"]:
+                tap = (f.get("tap") or "").strip().lower()
+                if tap and tap != "homebrew/core":
+                    name = f.get("name") or f["full_name"]
+                    by_tap.setdefault(tap, set()).add(name)
+            return {tap: tuple(sorted(names)) for tap, names in sorted(by_tap.items())}
+        except BrewParseError:
+            raise
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise BrewParseError(f"unreadable brew output: {exc!r}") from exc
+
     def upgrade(self, members: Sequence[str]) -> UpgradeResult:
         names = list(members)
         if not names:

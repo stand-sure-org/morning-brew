@@ -43,7 +43,7 @@ from morning_brew.reconcile import reconcile
 from morning_brew.review import locked_review, review
 from morning_brew.rules import evaluate_all
 from morning_brew.secrets import fnox_get
-from morning_brew.setup import read_trusted_taps, setup_command
+from morning_brew.setup import list_taps_command, read_trusted_taps, setup_command
 from morning_brew.shadow import ShadowReport, shadow_report
 from morning_brew.store.audit import JsonlAudit
 from morning_brew.store.holds import FileHoldStore
@@ -81,20 +81,47 @@ def default_config_path() -> Path:
 
 
 def default_fnox_config() -> Path:
-    """[R19] ``<project root>/fnox.toml``: the directory holding ``.venv``.
+    """[R19] Locate ``fnox.toml`` for repo checkouts, PyPI tools, and Homebrew.
 
-    ``sys.prefix`` is the venv directory itself (no symlink resolution, which
-    would land in the Homebrew interpreter). Outside a venv this is only a
-    best guess, so it is logged.
+    Resolution order:
+    1. ``<prefix parent>/fnox.toml`` if it exists (repo ``.venv`` checkout).
+    2. ``~/.config/morning-brew/fnox.toml`` if it exists (PyPI / Homebrew install).
+    3. ``<prefix parent>/fnox.toml`` when ``sys.prefix`` is named ``.venv`` or
+       ``venv`` (repo checkout before ``fnox set`` has been run).
+    4. ``~/.config/morning-brew/fnox.toml`` otherwise (``uv tool``, ``pipx``,
+       Homebrew ``libexec``, or system Python).
     """
+    prefix = Path(sys.prefix)
+    repo_fnox = prefix.parent / "fnox.toml"
+    user_fnox = default_config_path().parent / "fnox.toml"
+    if repo_fnox.is_file():
+        return repo_fnox
+    if user_fnox.is_file():
+        return user_fnox
+    if prefix.name in (".venv", "venv"):
+        return repo_fnox
     if sys.prefix == sys.base_prefix:
-        log.warning("not running in a virtualenv; fnox config guessed from prefix")
-    return Path(sys.prefix).parent / "fnox.toml"
+        log.warning("not running in a virtualenv; using %s for fnox config", user_fnox)
+    return user_fnox
 
 
 def venv_entry_point() -> Path:
-    """The console script next to the venv interpreter (not resolved)."""
-    return Path(sys.executable).parent / APP
+    """The console script next to the venv interpreter (or Homebrew opt/ link).
+
+    When installed under a versioned Homebrew Cellar path
+    (``<prefix>/Cellar/morning-brew/<ver>/libexec/...``), prefer the stable
+    ``<prefix>/opt/morning-brew/bin/morning-brew`` symlink if present so a
+    later ``brew upgrade morning-brew`` does not break the LaunchAgent plist.
+    """
+    exe = Path(sys.executable)
+    parts = exe.parts
+    if "Cellar" in parts:
+        idx = parts.index("Cellar")
+        if idx + 1 < len(parts) and parts[idx + 1] == APP:
+            opt_bin = Path(*parts[:idx]) / "opt" / APP / "bin" / APP
+            if opt_bin.is_file():
+                return opt_bin
+    return exe.parent / APP
 
 
 def _now() -> datetime:
@@ -144,6 +171,7 @@ def build_deps(
     state_dir = state_dir or default_state_dir()
     _ensure_state_root(state_dir)
     config = load_config(config_path or default_config_path(), state_dir=state_dir)
+    raw_config_taps = config.trusted_taps
     config = _effective_config(config, state_dir)
     fnox_config = config.fnox_config
     if fnox_config is None:  # [M6] _effective_config always sets it
@@ -260,12 +288,22 @@ def build_deps(
         return setup_command(
             snapshot=brew.snapshot,
             installed_caveats=brew.installed_caveats,
+            installed_taps=brew.installed_taps,
+            config_trusted_taps=raw_config_taps,
             seen=ports.seen,
             state_dir=state_dir,
             ask=input,
             say=_emit,
             ollama_digest=probe.model_digest,
             model=config.local_model,
+        )
+
+    def do_list_taps() -> int:
+        return list_taps_command(
+            state_dir=state_dir,
+            config_trusted_taps=raw_config_taps,
+            say=_emit,
+            installed_taps=brew.installed_taps,
         )
 
     def do_eval() -> int:
@@ -299,4 +337,6 @@ def build_deps(
         shadow=do_shadow,
         gate_locked=gate_locked,
         setup=do_setup,
+        config_trusted_taps=raw_config_taps,
+        list_taps=do_list_taps,
     )

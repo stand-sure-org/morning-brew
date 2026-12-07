@@ -437,3 +437,27 @@ def test_installed_caveats_unreadable_is_parse_error():
     runner = RecordingRunner(next=CommandResult(0, "{not json", ""))
     with pytest.raises(BrewParseError):
         make_cli(runner).installed_caveats()
+
+
+def test_installed_taps_reads_all_installed_non_core_formulae():
+    import json as _json
+
+    runner = fixture_runner()
+    taps = make_cli(runner).installed_taps()
+    info = _json.loads(fixture_text("info.json"))
+    expected: dict[str, set[str]] = {}
+    for f in info["formulae"]:
+        tap = (f.get("tap") or "").strip().lower()
+        if tap and tap != "homebrew/core":
+            expected.setdefault(tap, set()).add(f.get("name") or f["full_name"])
+    assert taps == {k: tuple(sorted(v)) for k, v in sorted(expected.items())}
+    assert "homebrew/core" not in taps
+    assert runner.calls == [([BREW, "info", "--json=v2", "--installed"], 120.0)]
+
+
+def test_installed_taps_unreadable_is_parse_error():
+    from morning_brew.domain import BrewParseError
+
+    runner = RecordingRunner(next=CommandResult(0, "{not json", ""))
+    with pytest.raises(BrewParseError):
+        make_cli(runner).installed_taps()

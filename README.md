@@ -23,13 +23,17 @@ morning-brew install --dry-run      # preview the LaunchAgent plist
 morning-brew install
 ```
 
-- `setup` takes a fresh read-only snapshot and shows what it will do: trust
-  the non-core taps of your currently outdated formulae, and record the caveat
-  hash of every installed formula (existing hashes are never overwritten),
-  so only caveats that change later count as news. It writes nothing unless
-  you answer `y` (anything else, or end of input, cancels). If a local Ollama
-  is up it also prints the current `qwen3:4b` digest and the exact
-  `local_digest = "sha256:..."` line to pin it.
+- `setup` inspects every installed non-core formula tap (read-only) and lets
+  you trust all (`a`), trust all except specific numbered taps (`e N,M`), step
+  through taps interactively (`i`), remove trust (`r N,M`), or keep current
+  taps (`k`), then records the caveat hash of every installed formula (existing
+  hashes are never overwritten) so only caveats that change later count as
+  news. It preserves previously trusted taps unless you explicitly untrust
+  them, and writes nothing until you confirm `y`. If a local Ollama is up it
+  also prints the current `qwen3:4b` digest and the exact
+  `local_digest = "sha256:..."` line to pin it. For quick non-interactive tap
+  changes, use `morning-brew setup --list`, `--trust owner/repo`, or
+  `--untrust owner/repo`.
 
 - Put the key in the repo's `fnox.toml` with `fnox set`. The tool fetches it
   with `fnox get --config <repo>/fnox.toml`, because a launchd job has no
