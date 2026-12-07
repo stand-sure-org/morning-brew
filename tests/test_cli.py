@@ -336,6 +336,64 @@ def test_explain_rejects_invalid_package_name(capsys):
     assert main(["explain", "-bad"], deps_factory=with_audit()) == 2
 
 
+def test_explain_list_and_latest(capsys):
+    old = event(pkg="agda", run_id="r1", ts=NOW.replace(hour=1), verdict="hold")
+    new_agda = event(pkg="agda", run_id="r2", ts=NOW.replace(hour=9), verdict="defer")
+    only_old = event(pkg="redis", run_id="r1", ts=NOW.replace(hour=1), verdict="skip")
+
+    rc = main(["explain", "--list"], deps_factory=with_audit(old, new_agda, only_old))
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "agda" in out and "defer" in out and "redis" in out and "skip" in out
+
+    assert (
+        main(
+            ["explain", "--list", "--latest"],
+            deps_factory=with_audit(old, new_agda, only_old),
+        )
+        == 0
+    )
+    latest_out = capsys.readouterr().out
+    assert "agda" in latest_out and "redis" not in latest_out
+
+    assert (
+        main(
+            ["explain", "--list", "--json"],
+            deps_factory=with_audit(old, new_agda, only_old),
+        )
+        == 0
+    )
+    rows = json.loads(capsys.readouterr().out)
+    assert [r["package"] for r in rows] == ["agda", "redis"]
+    assert rows[0]["decision"] == "defer"
+
+
+def test_explain_no_arg_uses_fzf_picker_or_falls_back_to_list(monkeypatch, capsys):
+    ev1 = event(pkg="agda", verdict="defer", rule_id="R10", reasoning="soaking")
+    ev2 = event(pkg="redis", verdict="skip", rule_id="R02")
+
+    # When fzf selects a package, explain prints its audit trail.
+    monkeypatch.setattr(cli, "_pick_package_with_fzf", lambda summaries: "agda")
+    assert main(["explain"], deps_factory=with_audit(ev1, ev2)) == 0
+    out = capsys.readouterr().out
+    assert "Audit trail for agda:" in out and "soaking" in out
+
+    # When user presses Esc in fzf (""), exits cleanly with no output.
+    monkeypatch.setattr(cli, "_pick_package_with_fzf", lambda summaries: "")
+    assert main(["explain"], deps_factory=with_audit(ev1, ev2)) == 0
+    assert capsys.readouterr().out == ""
+
+    # When not a TTY or fzf missing (None), falls back to listing packages.
+    monkeypatch.setattr(cli, "_pick_package_with_fzf", lambda summaries: None)
+    assert main(["explain"], deps_factory=with_audit(ev1, ev2)) == 0
+    fallback = capsys.readouterr().out
+    assert "agda" in fallback and "redis" in fallback
+
+    # Combining a package name with --list is a usage error.
+    assert main(["explain", "agda", "--list"], deps_factory=with_audit(ev1)) == 2
+    assert "cannot combine" in capsys.readouterr().err
+
+
 def test_install_dry_run_prints_plist_and_installs_nothing(capsys):
     factory, _, rec = make_deps(print_plist=lambda: b"<plist>StartInterval</plist>")
     assert main(["install", "--dry-run"], deps_factory=factory) == 0
@@ -591,3 +649,37 @@ def test_setup_subcommand_dispatches(capsys):
 def test_setup_unwired_is_a_clean_error(capsys):
     assert main(["setup"], deps_factory=make_deps()[0]) == 1
     assert "setup" in capsys.readouterr().err
+
+
+def test_setup_trust_untrust_and_list_flags(tmp_path, capsys):
+    from morning_brew.setup import read_trusted_taps
+
+    factory, deps, _ = make_deps()
+    deps.config = Config(state_dir=tmp_path)
+    deps.config_trusted_taps = frozenset({"cfg/tap"})
+
+    rc = main(
+        ["setup", "--trust", "BufBuild/Buf", "--trust", "foo/bar"],
+        deps_factory=factory,
+    )
+    assert rc == 0
+    assert read_trusted_taps(tmp_path) == frozenset({"bufbuild/buf", "foo/bar"})
+    out = capsys.readouterr().out
+    assert "Trusted: bufbuild/buf, foo/bar" in out
+
+    assert main(["setup", "--untrust", "foo/bar"], deps_factory=factory) == 0
+    assert read_trusted_taps(tmp_path) == frozenset({"bufbuild/buf"})
+    assert "Untrusted: foo/bar" in capsys.readouterr().out
+
+    assert main(["setup", "--list"], deps_factory=factory) == 0
+    listed = capsys.readouterr().out
+    assert "bufbuild/buf" in listed and "cfg/tap" in listed
+
+    assert main(["setup", "--untrust", "cfg/tap"], deps_factory=factory) == 0
+    assert "config.toml" in capsys.readouterr().out
+
+    assert main(["setup", "--trust", "not-a-tap"], deps_factory=factory) == 1
+    assert "invalid tap name" in capsys.readouterr().err
+
+    assert main(["setup", "--list", "--trust", "a/b"], deps_factory=factory) == 2
+    assert "cannot combine" in capsys.readouterr().err

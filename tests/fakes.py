@@ -159,6 +159,9 @@ class FakeAudit:
     def events_for(self, package: str) -> list[AuditEvent]:
         return [e for e in self.events if e.package == package]
 
+    def all_events(self) -> list[AuditEvent]:
+        return list(self.events)
+
 
 @dataclass
 class FakeNotifier:

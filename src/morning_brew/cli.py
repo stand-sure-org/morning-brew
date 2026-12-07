@@ -4,9 +4,13 @@ import argparse
 import json
 import logging
 import re
+import shlex
+import shutil
+import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 from morning_brew.config import Config
 from morning_brew.domain import (
@@ -26,6 +30,7 @@ from morning_brew.domain import (
 from morning_brew.orchestrator import run_once
 from morning_brew.ports import Ports
 from morning_brew.schedule import dead_man
+from morning_brew.setup import list_taps_command, mutate_taps_command
 from morning_brew.shadow import ShadowReport
 from morning_brew.summary import render_summary
 from morning_brew.textsafe import strip_control
@@ -71,6 +76,8 @@ class CliDeps:
     # built in shadow mode and ``run`` reports an urgent anomaly.
     gate_locked: bool = False
     setup: Callable[[], int] | None = None
+    config_trusted_taps: frozenset[str] = frozenset()
+    list_taps: Callable[[], int] | None = None
 
 
 def _emit(text: str) -> None:
@@ -92,14 +99,44 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--dry-run", action="store_true")
     sub.add_parser("status", help="show the last run summary")
     ex = sub.add_parser("explain", help="show why a package was decided as it was")
-    ex.add_argument("package")
+    ex.add_argument("package", nargs="?", default=None)
     ex.add_argument("--json", action="store_true")
+    ex.add_argument(
+        "--list",
+        action="store_true",
+        dest="list_packages",
+        help="list packages in the audit log with their latest decision",
+    )
+    ex.add_argument(
+        "--latest",
+        action="store_true",
+        help="limit --list or interactive picker to the most recent run",
+    )
     sub.add_parser("review", help="review held packages")
     ins = sub.add_parser("install", help="install the launchd agent")
     ins.add_argument("--dry-run", action="store_true")
     sub.add_parser("uninstall", help="remove the launchd agent")
     sub.add_parser("eval", help="run the golden-set evaluation")
-    sub.add_parser("setup", help="confirm trusted taps and seed caveat hashes")
+    setp = sub.add_parser("setup", help="confirm trusted taps and seed caveat hashes")
+    setp.add_argument(
+        "--list",
+        action="store_true",
+        help="list installed and trusted non-core taps",
+    )
+    setp.add_argument(
+        "--trust",
+        action="append",
+        default=[],
+        metavar="TAP",
+        help="add a tap (owner/repo) to trusted_taps.json (repeatable)",
+    )
+    setp.add_argument(
+        "--untrust",
+        action="append",
+        default=[],
+        metavar="TAP",
+        help="remove a tap (owner/repo) from trusted_taps.json (repeatable)",
+    )
     return p
 
 
@@ -161,7 +198,137 @@ def _latest_run_events(events: Sequence[AuditEvent]) -> list[AuditEvent]:
     return [e for _, _, e in decided if e.run_id == latest.run_id]
 
 
-def _cmd_explain(deps: CliDeps, package: str, as_json: bool) -> int:
+def _decided_package_summaries(
+    events: Sequence[AuditEvent], *, latest_only: bool = False
+) -> list[tuple[str, AuditEvent]]:
+    """Return ``(package, latest_decision_event)`` sorted by package name."""
+    decided = [
+        (i, e)
+        for i, e in enumerate(events)
+        if e.stage in _DECISION_STAGES and e.verdict is not None and e.package
+    ]
+    if not decided:
+        return []
+    if latest_only:
+        latest_run = max(decided, key=lambda pair: (pair[1].ts, pair[0]))[1].run_id
+        decided = [(i, e) for i, e in decided if e.run_id == latest_run]
+    by_pkg: dict[str, tuple[int, AuditEvent]] = {}
+    for i, e in decided:
+        pkg = e.package
+        assert pkg is not None
+        prev = by_pkg.get(pkg)
+        if prev is None or (e.ts, i) >= (prev[1].ts, prev[0]):
+            by_pkg[pkg] = (i, e)
+    return sorted(
+        ((pkg, ev) for pkg, (_, ev) in by_pkg.items()),
+        key=lambda item: item[0].lower(),
+    )
+
+
+def _explain_preview_prog() -> str:
+    candidate = Path(sys.executable).parent / "morning-brew"
+    if candidate.is_file():
+        return str(candidate)
+    return sys.argv[0] if sys.argv else "morning-brew"
+
+
+def _pick_package_with_fzf(
+    summaries: Sequence[tuple[str, AuditEvent]],
+) -> str | None:
+    """Interactive fuzzy picker over audited packages; returns None if unavailable."""
+    fzf = shutil.which("fzf")
+    if not fzf or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return None
+    lines = [
+        "\t".join(
+            [
+                strip_control(pkg),
+                strip_control(ev.verdict or "-"),
+                strip_control(ev.rule_id or "-"),
+                ev.ts.date().isoformat(),
+            ]
+        )
+        for pkg, ev in summaries
+    ]
+    preview = f"{shlex.quote(_explain_preview_prog())} explain {{1}}"
+    proc = subprocess.run(
+        [
+            fzf,
+            "--delimiter=\t",
+            "--with-nth=1..",
+            "--header=Select a package to explain (Esc to cancel)",
+            f"--preview={preview}",
+            "--preview-window=right:60%:wrap",
+        ],
+        input="\n".join(lines) + "\n",
+        stdout=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return ""
+    return proc.stdout.splitlines()[0].split("\t", 1)[0]
+
+
+def _emit_package_list(
+    summaries: Sequence[tuple[str, AuditEvent]], as_json: bool
+) -> int:
+    if as_json:
+        _emit(
+            json.dumps(
+                [
+                    {
+                        "package": pkg,
+                        "decision": ev.verdict,
+                        "rule_id": ev.rule_id,
+                        "run_id": ev.run_id,
+                        "ts": ev.ts.isoformat(),
+                    }
+                    for pkg, ev in summaries
+                ]
+            )
+        )
+        return EXIT_OK
+    if not summaries:
+        _emit("no decisions recorded")
+        return EXIT_OK
+    pkg_w = max(len(pkg) for pkg, _ in summaries)
+    verd_w = max(len(ev.verdict or "-") for _, ev in summaries)
+    rule_w = max(len(ev.rule_id or "-") for _, ev in summaries)
+    for pkg, ev in summaries:
+        verdict = ev.verdict or "-"
+        rule = ev.rule_id or "-"
+        date = ev.ts.date().isoformat()
+        _emit(f"{pkg:<{pkg_w}}  {verdict:<{verd_w}}  {rule:<{rule_w}}  {date}")
+    return EXIT_OK
+
+
+def _cmd_explain(
+    deps: CliDeps,
+    package: str | None,
+    as_json: bool,
+    *,
+    list_packages: bool = False,
+    latest_only: bool = False,
+) -> int:
+    if package is not None and list_packages:
+        _err("morning-brew explain: cannot combine package name with --list")
+        return EXIT_USAGE
+    if package is None:
+        summaries = _decided_package_summaries(
+            deps.ports.audit.all_events(), latest_only=latest_only
+        )
+        if list_packages:
+            return _emit_package_list(summaries, as_json)
+        if not summaries:
+            _emit("no decisions recorded")
+            return EXIT_OK
+        picked = _pick_package_with_fzf(summaries)
+        if picked is None:
+            return _emit_package_list(summaries, as_json)
+        if picked == "":
+            return EXIT_OK
+        package = picked
     if not _valid_name(package):
         _err(f"invalid package name: {package}")
         return EXIT_USAGE
@@ -253,7 +420,13 @@ def _dispatch(args: argparse.Namespace, deps: CliDeps) -> int:
         case "status":
             return _cmd_status(deps)
         case "explain":
-            return _cmd_explain(deps, args.package, args.json)
+            return _cmd_explain(
+                deps,
+                args.package,
+                args.json,
+                list_packages=args.list_packages,
+                latest_only=args.latest,
+            )
         case "review":
             return deps.review()
         case "install":
@@ -263,9 +436,33 @@ def _dispatch(args: argparse.Namespace, deps: CliDeps) -> int:
         case "eval":
             return deps.eval()
         case "setup":
-            if deps.setup is None:
-                _err("setup is unavailable: not wired")
-                return EXIT_ERROR
-            return deps.setup()
+            return _cmd_setup(args, deps)
     _err(f"unknown command: {args.command}")  # pragma: no cover
     return EXIT_USAGE  # pragma: no cover
+
+
+def _cmd_setup(args: argparse.Namespace, deps: CliDeps) -> int:
+    if args.list and (args.trust or args.untrust):
+        _err("morning-brew setup: cannot combine --list with --trust/--untrust")
+        return EXIT_USAGE
+    if args.list:
+        if deps.list_taps is not None:
+            return deps.list_taps()
+        return list_taps_command(
+            state_dir=deps.config.state_dir,
+            config_trusted_taps=deps.config_trusted_taps,
+            say=_emit,
+        )
+    if args.trust or args.untrust:
+        return mutate_taps_command(
+            state_dir=deps.config.state_dir,
+            config_trusted_taps=deps.config_trusted_taps,
+            to_trust=args.trust,
+            to_untrust=args.untrust,
+            say=_emit,
+            err=_err,
+        )
+    if deps.setup is None:
+        _err("setup is unavailable: not wired")
+        return EXIT_ERROR
+    return deps.setup()

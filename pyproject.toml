@@ -2,8 +2,31 @@
 name = "morning-brew"
 version = "0.1.0"
 description = "Launchd-driven triage of Homebrew upgrades"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
+authors = [{ name = "Christopher Anderson" }]
+keywords = ["homebrew", "brew", "macos", "launchd", "automation"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: MacOS X",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: MacOS :: MacOS X",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Software Distribution",
+    "Topic :: Utilities",
+]
 dependencies = ["pydantic==2.14.3"]
+
+[project.urls]
+Homepage = "https://github.com/stand-sure-org/morning-brew"
+Repository = "https://github.com/stand-sure-org/morning-brew"
+Issues = "https://github.com/stand-sure-org/morning-brew/issues"
 
 [project.optional-dependencies]
 claude = ["anthropic==2.9.0"]

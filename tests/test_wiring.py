@@ -210,6 +210,28 @@ def test_explicit_fnox_config_is_kept(tmp_path):
     assert deps.config.fnox_config == other
 
 
+def test_fnox_config_falls_back_to_user_config_for_pypi_and_homebrew(
+    tmp_path, monkeypatch
+):
+    # uv tool / pipx / Homebrew libexec prefixes are not named .venv
+    libexec = tmp_path / "Cellar" / "morning-brew" / "0.1.0" / "libexec"
+    (libexec / "bin").mkdir(parents=True)
+    monkeypatch.setattr(sys, "prefix", str(libexec))
+    monkeypatch.setattr(sys, "executable", str(libexec / "bin" / "python"))
+    expected = tmp_path / "home" / ".config" / "morning-brew" / "fnox.toml"
+    assert wiring.default_fnox_config() == expected
+
+
+def test_venv_entry_point_prefers_homebrew_opt_symlink(tmp_path, monkeypatch):
+    cellar_bin = tmp_path / "Cellar" / "morning-brew" / "0.1.0" / "libexec" / "bin"
+    cellar_bin.mkdir(parents=True)
+    opt_bin = tmp_path / "opt" / "morning-brew" / "bin" / "morning-brew"
+    opt_bin.parent.mkdir(parents=True)
+    opt_bin.write_text("#!/bin/sh\n")
+    monkeypatch.setattr(sys, "executable", str(cellar_bin / "python"))
+    assert wiring.venv_entry_point() == opt_bin
+
+
 # --- R48: the local stage only with a pinned digest --------------------------
 
 
@@ -476,6 +498,8 @@ def test_setup_binds_snapshot_caveats_prompt_and_ollama(tmp_path, monkeypatch):
     assert deps.setup is not None and deps.setup() == 0
     assert got["snapshot"] == deps.ports.brew.snapshot
     assert got["installed_caveats"] == deps.ports.brew.installed_caveats
+    assert got["installed_taps"] == deps.ports.brew.installed_taps
+    assert got["config_trusted_taps"] == frozenset()
     assert got["seen"] is deps.ports.seen
     assert got["state_dir"] == state(tmp_path)
     assert got["ask"] is builtins.input and got["say"] is cli._emit
