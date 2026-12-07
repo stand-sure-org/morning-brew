@@ -12,7 +12,7 @@ The "examples" directory has been installed to:
   $HOMEBREW_PREFIX/share/awscli/examples
 ```
 
-- [ ] upgrade
+- [X] upgrade
 - [ ] hold
 - Note (optional):
 
@@ -23,7 +23,7 @@ Outdated today: yes · defines service: no
 imagemagick-full includes additional tools and libraries that are not included in the regular imagemagick formula.
 ```
 
-- [ ] upgrade
+- [X] upgrade
 - [ ] hold
 - Note (optional):
 
@@ -34,7 +34,7 @@ Outdated today: yes · defines service: no
 To run `f2py`, you may need to `brew install python@3.15`
 ```
 
-- [ ] upgrade
+- [X] upgrade
 - [ ] hold
 - Note (optional):
 
@@ -46,7 +46,7 @@ Management UI: http://localhost:15672
 Homebrew-specific docs: https://rabbitmq.com/install-homebrew.html
 ```
 
-- [ ] upgrade
+- [X] upgrade
 - [ ] hold
 - Note (optional):
 
@@ -66,7 +66,7 @@ SSH clients may report changed host keys. Verify the new fingerprints
 before updating their known_hosts entries.
 ```
 
-- [ ] upgrade
+- [X] upgrade
 - [ ] hold
 - Note (optional):
 
@@ -78,7 +78,7 @@ Ghostscript is now built `--without-versioned-path`. Temporary backwards
 compatibility symlinks exist but will be removed with 10.07.0 release.
 ```
 
-- [ ] upgrade
+- [X] upgrade
 - [ ] hold
 - Note (optional):
 
@@ -91,7 +91,7 @@ To install the CLI tool:
   brew install tree-sitter-cli
 ```
 
-- [ ] upgrade
+- [X] upgrade
 - [ ] hold
 - Note (optional):
 
@@ -110,7 +110,7 @@ an unclean shutdown, and no postgres is running, remove the stale file:
   rm $HOMEBREW_PREFIX/var/postgresql@18/postmaster.pid
 ```
 
-- [ ] upgrade
+- [X] upgrade
 - [ ] hold
 - Note (optional):
 
@@ -122,7 +122,7 @@ On current macOS releases, `/etc/resolver/<domain>` resolver overrides do not wo
 To use scoped resolver zones reliably, bind dnsmasq to a non-localhost IP (e.g., a loopback alias like 10.0.0.1) on port 53.
 ```
 
-- [ ] upgrade
+- [X] upgrade
 - [ ] hold
 - Note (optional):
 
@@ -134,6 +134,6 @@ The Tcl/Tk GUIs (e.g. gitk, git-gui) are now in the `git-gui` formula.
 Subversion interoperability (git-svn) is now in the `git-svn` formula.
 ```
 
-- [ ] upgrade
+- [X] upgrade
 - [ ] hold
 - Note (optional):

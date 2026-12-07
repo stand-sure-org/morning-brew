@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "chains": {
+    "bed4c51a-d574-4fec-9af4-e1c7afcdc304": {
+      "branch": "chore/pre-commit-hooks",
+      "worktree": "/Volumes/Repos/morning-brew",
+      "started_at": "2026-11-17T13:15:54.379719+00:00",
+      "agent": "claude-code",
+      "chain_hash": "sha256:f9b31f7d13dd4b6328a1f474dc721544ec0942dcb5017309f94469bae4dd74bd",
+      "sealed": true,
+      "sealed_at": "2026-12-07T19:32:25.787959+00:00",
+      "sealed_by_identity": "chris@standsure.io",
+      "sealed_by_commit": "52e86bcef8515cac6c75cc4b492c71597bebefa9"
+    },
+    "agy-1796655149-feat-setup-explain-packaging": {
+      "branch": "feat/setup-explain-packaging",
+      "worktree": "/Volumes/Repos/morning-brew",
+      "started_at": "2026-12-07T14:52:29.624351+00:00",
+      "agent": "antigravity",
+      "chain_hash": "sha256:d60d782c313b6ca1adb4e77b512e4cc22cf7849696f006f554ee0755e12a9d50",
+      "sealed": true,
+      "sealed_at": "2026-12-07T19:30:12.603801+00:00",
+      "sealed_by_identity": "chris@standsure.io"
+    }
+  }
+}
