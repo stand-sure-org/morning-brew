@@ -27,6 +27,7 @@ from morning_brew.domain import (
     StateUnwritable,
     UnlabeledCases,
 )
+from morning_brew.icon import show_icon
 from morning_brew.orchestrator import run_once
 from morning_brew.ports import Ports
 from morning_brew.schedule import dead_man
@@ -82,6 +83,10 @@ class CliDeps:
 
 def _emit(text: str) -> None:
     print(strip_control(text))
+
+
+def _show_terminal_icon() -> None:
+    show_icon()
 
 
 def _err(text: str) -> None:
@@ -418,6 +423,7 @@ def _dispatch(args: argparse.Namespace, deps: CliDeps) -> int:
         case "run":
             return _cmd_run(deps, args.dry_run)
         case "status":
+            _show_terminal_icon()
             return _cmd_status(deps)
         case "explain":
             return _cmd_explain(
@@ -428,6 +434,7 @@ def _dispatch(args: argparse.Namespace, deps: CliDeps) -> int:
                 latest_only=args.latest,
             )
         case "review":
+            _show_terminal_icon()
             return deps.review()
         case "install":
             return _cmd_install(deps, args.dry_run)
@@ -445,6 +452,7 @@ def _cmd_setup(args: argparse.Namespace, deps: CliDeps) -> int:
     if args.list and (args.trust or args.untrust):
         _err("morning-brew setup: cannot combine --list with --trust/--untrust")
         return EXIT_USAGE
+    _show_terminal_icon()
     if args.list:
         if deps.list_taps is not None:
             return deps.list_taps()
