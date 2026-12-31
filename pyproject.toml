@@ -41,6 +41,11 @@ dev = ["pytest", "ruff"]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+# An allow-list: hatchling ignores nested .gitignore files, so a local build
+# would otherwise pack private, untracked files such as .entire/metadata.
+[tool.hatch.build.targets.sdist]
+only-include = ["src"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/morning_brew"]
 
