@@ -159,7 +159,8 @@ closed.
 - `morning-brew review` walks the decided holds one by one: `a` approve
   (upgrades the whole component with an explicit `brew upgrade -- ...`),
   `s` skip this version (it will not be auto-upgraded, and no pin is made),
-  `d` defer. When the component has more than the held package, approval
+  `d` defer, `o` show details (version changes, what in the upgrade depends
+  on what, and which other installed packages share it). When the component has more than the held package, approval
   always lists every member, flags each one the rules would not upgrade on
   their own (with the rule id, for example a soaking or untrusted-tap
   member) or that has a hold or a skip of yours, and needs an exact `y`
@@ -169,6 +170,13 @@ closed.
   is live (a running service or process), approval also needs you to type
   `yes`. `review` holds the run lock for its whole duration: while a
   scheduled run is in progress it says so and exits 75.
+- While an upgrade you approved runs, one line shows the elapsed time and
+  brew's current step. Press `o` (or Ctrl+O) to show brew's full output, and
+  again to hide it. Colour is off when output is not a terminal or `NO_COLOR`
+  is set.
+- Formulae without a bottle, which is nearly every third-party tap, are held
+  by R07 unless they plainly download a prebuilt arm64 or universal macOS
+  binary. Source builds and unclear cases stay held for you.
 
 ## Self-dependencies
 

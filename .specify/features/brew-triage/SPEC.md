@@ -1,5 +1,9 @@
 # SPEC: brew-triage
 
+**Version:** 1.3 (Prebuilt binaries, review UX)
+**Date:** 2026-12-31
+**Changes:** From DECISION 1.2: FR-030 rule 7 amended by D25; FR-080 display and details; FR-082 live upgrade output.
+
 **Version:** 1.2 (Post-final-review fixes)
 **Date:** 2026-11-18
 **Changes:** FR-057 amended by R55 (shadow holds retried daily, do not degrade the run) and R56 (live without a gate pass falls back to shadow with an urgent anomaly).
@@ -51,7 +55,7 @@ Vocabulary: **Candidate** (outdated formula or cask); **Verdict**: UPGRADE-ELIGI
 ## D. Rules (deterministic; evaluated before any model)
 
 **FR-030 [DESIGNER, PANEL parts tagged]** Ordered rules, first match wins:
-1. invalid name -> transient HOLD; 2. user-pinned -> SKIP [USER via O1]; 3. any cask -> REPORT [PANEL]; 4. disabled -> HOLD; 5. self-dependency -> REPORT/DEFER [PANEL]; 6. non-core tap not in `trusted_taps` -> HOLD [PANEL]; 7. no arm64 bottle -> HOLD [PANEL]; 8. live-process set or its dependency closure -> HOLD [PANEL]; 9. major, unparseable, deprecated, or 10-or-more-dependents dependency -> HOLD [PANEL: fixed outcomes need no model]; 10. version first seen less than `min_age_days` (default 3) ago -> DEFER, for all packages [PANEL]; 11. `zero_major_minor` or caveat hash changed -> GREY; 12. else UPGRADE-ELIGIBLE.
+1. invalid name -> transient HOLD; 2. user-pinned -> SKIP [USER via O1]; 3. any cask -> REPORT [PANEL]; 4. disabled -> HOLD; 5. self-dependency -> REPORT/DEFER [PANEL]; 6. non-core tap not in `trusted_taps` -> HOLD [PANEL]; 7. no arm64 bottle and no recognized prebuilt arm64 download -> HOLD [PANEL, amended by D25]; 8. live-process set or its dependency closure -> HOLD [PANEL]; 9. major, unparseable, deprecated, or 10-or-more-dependents dependency -> HOLD [PANEL: fixed outcomes need no model]; 10. version first seen less than `min_age_days` (default 3) ago -> DEFER, for all packages [PANEL]; 11. `zero_major_minor` or caveat hash changed -> GREY; 12. else UPGRADE-ELIGIBLE.
 - AC: one unit test per rule; rule table is data; property test: no model output changes any non-GREY verdict.
 
 **FR-031 [PANEL]** Live-process set = brew-services status other than `none`, plus formulae whose keg path (symlinks followed) matches `ProgramArguments[0]` of any LaunchAgent/LaunchDaemon plist, plus formulae with running executables from their opt/Cellar/bin, plus the runtime-dependency closure of each. Never cleaned by the tool. "Upgraded, old binary still running" is a reported status, not an error.
@@ -139,6 +143,11 @@ Vocabulary: **Candidate** (outdated formula or cask); **Verdict**: UPGRADE-ELIGI
 
 **FR-080 [DESIGNER]** `morning-brew review` lists decided holds with reason, blocked-by, and model reasoning (labeled untrusted-derived). Approve = upgrade that component now with an explicit list after showing live-process warnings and requiring confirmation; skip = recorded for this version.
 - AC: scripted stdin approves one and skips one; approving a live-process member requires explicit confirmation.
+
+- Display (source: owner request 2026-12-31): items are numbered and separated by blank lines; colour only on a terminal with `NO_COLOR` unset. `o` shows details without deciding anything: version changes, links between component members, and installed packages outside the component that share them. Approve always takes its own fresh snapshot.
+
+**FR-082 [USER]** (source: owner request 2026-12-31) While an upgrade approved in `review` runs on a terminal, a status line shows elapsed time and brew's current step; `o` or Ctrl+O shows or hides brew's full output, redacted and control-stripped. Scheduled runs and non-terminals are unchanged.
+- AC: on a pseudo-terminal, hidden output is replayed when shown, the terminal mode is restored on success, failure, timeout and signals, and keys pressed during the upgrade never answer the next prompt.
 
 **FR-081 [DESIGNER]** Other commands: `run` (`--dry-run` makes zero mutating brew calls), `status`, `explain <pkg>` (decision trail), `install`/`uninstall` (launchd; setup seeds `trusted_taps` and caveat hashes with owner confirmation), `eval`.
 - AC: `run --dry-run` with fake brew records no mutating call.

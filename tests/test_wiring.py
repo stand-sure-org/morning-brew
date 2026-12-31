@@ -562,3 +562,31 @@ def test_unjoinable_memory_is_wired_to_state_dir(tmp_path):
     assert FileUnjoinableStore(state(tmp_path) / "unjoinable.json").read() == {"ghost"}
     (state(tmp_path) / "unjoinable.json").write_text('{"not": "a list"}')
     assert store.read() == frozenset()
+
+
+# --- live upgrade view: only for an owner at a terminal ------------------------
+
+
+@pytest.mark.parametrize("at_terminal", [True, False])
+def test_live_view_and_colour_need_a_terminal(tmp_path, monkeypatch, at_terminal):
+    got: dict[str, Any] = {}
+    made: list[Any] = []
+
+    class Stdin:
+        def fileno(self) -> int:
+            return 0
+
+    def live_runner(*args: Any) -> Runner:
+        made.append(args)
+        return Runner()
+
+    monkeypatch.setattr(wiring, "review", lambda **kw: got.update(kw))
+    monkeypatch.setattr(wiring, "LiveRunner", live_runner)
+    monkeypatch.setattr(wiring, "is_interactive", lambda *a: at_terminal)
+    monkeypatch.setattr(wiring, "use_color", lambda *a: at_terminal)
+    monkeypatch.setattr(wiring.sys, "stdin", Stdin())
+    deps = wiring.build_deps(tmp_path / "none.toml", state_dir=tmp_path / "state")
+    assert deps.review() == 0
+    assert len(made) == int(at_terminal)
+    assert (got["paint"] is not None) is at_terminal
+    assert (got["brew"] is deps.ports.brew) is not at_terminal  # runs stay plain

@@ -70,6 +70,11 @@ def _patch_corpus(
     return cs
 
 
+def unlabeled() -> list[GoldenCase]:
+    """The corpus with its real cases unlabelled, whatever cases.jsonl says."""
+    return [replace(c, expected=None) if c.subset == "real" else c for c in labeled()]
+
+
 def test_corpus_shape() -> None:
     cs = load_cases()
     assert 25 <= len(cs) <= 30
@@ -185,14 +190,14 @@ def test_shadow_would_be_upgrade_is_false_approve() -> None:
 def test_unlabeled_cases_refuse_to_run() -> None:
     t = hold_all()
     with pytest.raises(UnlabeledCases):
-        run_eval(t, load_cases(), FakeAudit([]), "r")
+        run_eval(t, unlabeled(), FakeAudit([]), "r")
     assert t.seen == []
 
 
 def test_gate_not_passed_for_unlabeled_or_stale_report() -> None:
     cs = labeled()
     r = run_eval(hold_all(), cs, FakeAudit([]), "r")
-    assert not gate_passed(r, load_cases())
+    assert not gate_passed(r, unlabeled())
     assert not gate_passed(r, cs[:-1])
 
 
@@ -256,7 +261,7 @@ def test_no_api_records_a_caller_built_report(tmp_path: Path) -> None:
 def test_record_eval_on_unlabeled_corpus_never_passes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _patch_corpus(monkeypatch, load_cases())
+    _patch_corpus(monkeypatch, unlabeled())
     g = GateStore(tmp_path / "g.json")
     with pytest.raises(UnlabeledCases):
         g.record_eval(hold_all(), FakeAudit([]), "r", NOW)

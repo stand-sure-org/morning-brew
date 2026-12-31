@@ -12,13 +12,17 @@ TIMEOUT_RC = 124
 NOT_FOUND_RC = 127
 
 
+def require_no_auto_update(env: Mapping[str, str]) -> None:
+    # [R37] Enforced by every runner, not by wiring: brew must never auto-update.
+    if env.get("HOMEBREW_NO_AUTO_UPDATE") != "1":
+        raise ValueError("child env must set HOMEBREW_NO_AUTO_UPDATE=1")
+
+
 class SubprocessRunner:
     """A ``CommandRunner`` that runs argv with an allowlisted environment."""
 
     def __init__(self, env: Mapping[str, str]) -> None:
-        # [R37] Enforced here, not by wiring: brew must never auto-update.
-        if env.get("HOMEBREW_NO_AUTO_UPDATE") != "1":
-            raise ValueError("child env must set HOMEBREW_NO_AUTO_UPDATE=1")
+        require_no_auto_update(env)
         self._env = dict(env)
 
     def __call__(

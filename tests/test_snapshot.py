@@ -59,6 +59,13 @@ def test_source_built_has_no_arm64_bottle():
     assert by_name(s, "awscli").has_arm64_bottle is True
 
 
+def test_direct_deps_are_the_declared_subset_of_the_transitive_graph():
+    s = build_snapshot(**fixture_inputs())
+    assert "aws-c-common" in s.direct_deps["aws-c-auth"]
+    assert "ca-certificates" in s.dep_graph["aws-c-auth"]
+    assert "ca-certificates" not in s.direct_deps["aws-c-auth"]
+
+
 def test_unjoinable_is_reported_not_dropped():
     inputs = fixture_inputs()
     inputs["outdated"] = copy.deepcopy(inputs["outdated"])

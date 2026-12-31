@@ -9,11 +9,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from morning_brew.details import describe_component
 from morning_brew.domain import (
     EXIT_OK,
     EXIT_TEMPFAIL,
     AuditEvent,
     BrewBusyError,
+    BrewParseError,
     Decision,
     Hold,
     HoldKind,
@@ -32,11 +34,13 @@ from morning_brew.ports import (
     LockPort,
 )
 from morning_brew.sanitize import tail_redacted
-from morning_brew.textsafe import strip_control
+from morning_brew.textsafe import Span, strip_control
 
 _MAX_REASONING = 500
 _MAX_ATTEMPTS = 3
-_PROMPT = "[a]pprove / [s]kip this version / [d]efer? "
+_PROMPT = "  [a]pprove / [s]kip this version / [d]efer / [o] details? "
+_CONFIRM = "Type 'y' to upgrade the whole component, or 'o' for details: "
+_DETAILS = ("o", "\x0f")  # Ctrl+O arrives as a character at a line prompt
 
 
 @dataclass(frozen=True)
@@ -62,13 +66,24 @@ def review(
     run_id: str,
     self_deps: frozenset[str] = frozenset(),
     rules: Callable[[Snapshot], Sequence[Decision]] | None = None,
+    paint: Callable[[Sequence[Span]], None] | None = None,
 ) -> ReviewResult:
-    """``rules`` re-evaluates the fresh snapshot (the orchestrator's rules and
-    context) so every component member that is not ELIGIBLE is flagged."""
+    """``paint`` shows a line as role-tagged spans; without it ``say`` gets the
+    plain text. ``rules`` re-evaluates the fresh snapshot (the orchestrator's
+    rules and context) so every component member that is not ELIGIBLE is flagged.
+    """
     approved: list[str] = []
     skipped: list[str] = []
     deferred: list[str] = []
     brew_version = ""
+    looked_at: Snapshot | None = None  # for display only, never to act on
+
+    def line(*spans: str | Span) -> None:
+        row = [("", s) if isinstance(s, str) else s for s in spans]
+        if paint is not None:
+            paint(row)
+        else:
+            say("".join(text for _, text in row))
 
     def record(name: str, verdict: str, result: str | None = None) -> None:
         audit.record(
@@ -90,26 +105,51 @@ def review(
         except EOFError:
             raise _Stop from None
 
+    def show_details(name: str, snapshot: Snapshot) -> None:
+        if all(c.full_name != name for c in snapshot.candidates):
+            line(("ok", f"  {name}: no longer outdated."))
+            return
+        members = _component_of(name, snapshot, components)
+        if members is None:
+            line(f"  {name}: not an upgradable formula.")
+            return
+        for row in describe_component(name, members, snapshot):
+            line(*row)
+
+    def look(name: str) -> None:
+        nonlocal looked_at
+        if looked_at is None:
+            line(("label", "  Reading dependencies from brew..."))
+            try:
+                looked_at = brew.snapshot()
+            except BrewParseError as exc:
+                line(
+                    ("error", f"  Details unavailable: {tail_redacted(str(exc), 300)}")
+                )
+                return
+        show_details(name, looked_at)
+
     def approve(h: Hold) -> bool:
-        nonlocal brew_version
+        nonlocal brew_version, looked_at
+        looked_at = None  # an upgrade is about to make it stale
         snapshot = brew.snapshot()
         brew_version = snapshot.brew_version
         outdated = {c.full_name for c in snapshot.candidates}
         if h.name not in outdated:
             holds.release(h.name)
-            say(f"{h.name}: no longer outdated; hold released.")
+            line(f"{h.name}: no longer outdated; hold released.")
             record(h.name, "approved", "no longer outdated")
             return False
         members = _component_of(h.name, snapshot, components)
         if members is None:
-            say(f"{h.name}: not an upgradable formula; left for you.")
+            line(f"{h.name}: not an upgradable formula; left for you.")
             record(h.name, "deferred", "not a formula")
             deferred.append(h.name)
             return False
         by_name = {c.full_name: c for c in snapshot.candidates}
         pinned = sorted(m for m in members if by_name.get(m) and by_name[m].pinned)
         if pinned:  # [I7] the owner's pin wins; the tool never upgrades it
-            say(
+            line(
                 f"{h.name}: refused, the component has pinned members: "
                 + ", ".join(pinned)
             )
@@ -117,11 +157,11 @@ def review(
             deferred.append(h.name)
             return False
         if self_deps.intersection(members):
-            say(
+            line(
                 f"{h.name}: the component contains a self-dependency of this "
                 "tool; upgrade it yourself:"
             )
-            say("  brew upgrade -- " + " ".join(members))
+            line("  brew upgrade -- " + " ".join(members))
             record(h.name, "deferred", "self-dependency; manual command shown")
             deferred.append(h.name)
             return False
@@ -129,15 +169,19 @@ def review(
             # [I7, FR-080] approving one hold upgrades every member: always
             # show them, flag any the rules or the ledger would not upgrade,
             # and require an explicit 'y' even when nothing is flagged.
-            say("Component: " + " ".join(strip_control(m) for m in members))
+            line("Component: " + " ".join(strip_control(m) for m in members))
             flagged = _flag_members(h.name, members, holds)
             flagged += _flag_by_rules(h.name, members, snapshot, rules)
             if flagged:
-                say("Not cleared for an automatic upgrade:")
-                for line in flagged:
-                    say(f"  {line}")
-            if prompt("Type 'y' to upgrade the whole component: ") != "y":
-                say("Not confirmed; nothing upgraded.")
+                line(("warn", "Not cleared for an automatic upgrade:"))
+                for why in flagged:
+                    line(f"  {why}")
+            answer = prompt(_CONFIRM)
+            while answer in _DETAILS:
+                show_details(h.name, snapshot)
+                answer = prompt(_CONFIRM)
+            if answer != "y":
+                line(("warn", "Not confirmed; nothing upgraded."))
                 record(h.name, "deferred", "component members not confirmed")
                 deferred.append(h.name)
                 return False
@@ -145,7 +189,7 @@ def review(
         if closure != frozenset(members):  # [I7] brew would touch more or less
             extra = ", ".join(sorted(closure - set(members)))
             missing = ", ".join(sorted(set(members) - closure))
-            say(
+            line(
                 f"{h.name}: brew's upgrade plan differs from the component "
                 f"(extra [{extra}] missing [{missing}]); nothing upgraded."
             )
@@ -154,33 +198,34 @@ def review(
             return False
         live_members = sorted(set(members) & live.live_set(snapshot))
         if live_members:
-            say(f"Running processes use: {', '.join(live_members)}.")
+            line(("warn", f"Running processes use: {', '.join(live_members)}."))
             if prompt("Type 'yes' to upgrade anyway: ") != "yes":
-                say("Not confirmed; nothing upgraded.")
+                line(("warn", "Not confirmed; nothing upgraded."))
                 record(h.name, "deferred", "live process not confirmed")
                 deferred.append(h.name)
                 return False
+        line(("title", f"Upgrading {' '.join(members)}"))
         try:
             result = brew.upgrade(members)
         except BrewBusyError:
-            say("brew busy, try later")
+            line(("warn", "brew busy, try later"))
             record(h.name, "deferred", "brew busy")
             deferred.append(h.name)
             return False
         except InvalidPackageName:
-            say(f"{h.name}: refused, invalid package name in component.")
+            line(f"{h.name}: refused, invalid package name in component.")
             record(h.name, "deferred", "invalid package name")
             deferred.append(h.name)
             return False
         if not result.ok:
-            say(f"{h.name}: upgrade failed; hold kept.")
-            say(strip_control(tail_redacted(result.stderr_tail, 500)))
+            line(("error", f"{h.name}: upgrade failed; hold kept."))
+            line(strip_control(tail_redacted(result.stderr_tail, 500)))
             record(h.name, "approved", "upgrade failed")
             return False
         for member in members:
             if holds.get(member) is not None:
                 holds.release(member)
-        say(f"Upgraded: {' '.join(members)}")
+        line(("ok", f"Upgraded: {' '.join(members)}"))
         record(h.name, "approved", "upgraded")
         approved.append(h.name)
         return True
@@ -191,7 +236,7 @@ def review(
         if h.kind is HoldKind.DECIDED and h.skipped_for_version != h.held_at_version
     ]
     try:
-        for listed in pending:
+        for number, listed in enumerate(pending, 1):
             # [I7] re-read: an earlier approval may have released this hold,
             # or a skip changed it, since the list was taken
             h = holds.get(listed.name)
@@ -201,9 +246,12 @@ def review(
                 or h.skipped_for_version == h.held_at_version
             ):
                 continue
-            _show(h, now, say)
+            _show(h, now, line, f"[{number}/{len(pending)}] ")
             for _ in range(_MAX_ATTEMPTS):
                 answer = prompt(_PROMPT)
+                while answer in _DETAILS:  # looking is free: no attempt used
+                    look(h.name)
+                    answer = prompt(_PROMPT)
                 if answer == "a":
                     approve(h)
                     break
@@ -216,13 +264,13 @@ def review(
                     record(h.name, "deferred")
                     deferred.append(h.name)
                     break
-                say("Please answer a, s or d.")
+                line(("warn", "  Please answer a, s, d or o."))
             else:
-                say(f"{h.name}: no valid answer; deferred.")
+                line(f"{h.name}: no valid answer; deferred.")
                 record(h.name, "deferred", "no valid answer")
                 deferred.append(h.name)
     except _Stop:
-        say("Input ended; review stopped.")
+        line("Input ended; review stopped.")
     return ReviewResult(tuple(approved), tuple(skipped), tuple(deferred))
 
 
@@ -296,11 +344,24 @@ def _component_of(
     return None
 
 
-def _show(h: Hold, now: datetime, say: Callable[[str], None]) -> None:
+def _show(h: Hold, now: datetime, line: Callable[..., None], count: str) -> None:
     age = max((now - h.first_held).days, 0)
-    say(f"{strip_control(h.name)} held at {strip_control(h.held_at_version)}")
-    say(f"  reason: {strip_control(h.reason)}")
-    say(f"  age: {age} days")
+
+    def row(label: str, *spans: str | Span) -> None:
+        line(("label", f"  {label:<9}"), *spans)
+
+    line("")
+    line(
+        ("title", count),
+        ("name", strip_control(h.name)),
+        " held at ",
+        ("version", strip_control(h.held_at_version)),
+    )
+    row("reason:", ("warn", strip_control(h.reason)))
+    row("age:", f"{age} days")
+    if h.blocked_by and h.blocked_by != h.name:
+        row("blocked:", f"by {strip_control(h.blocked_by)}")
     if h.model_reasoning:
         text = strip_control(h.model_reasoning)[:_MAX_REASONING]
-        say(f"  model reasoning (derived from untrusted text): {text}")
+        row("model:", ("label", "(derived from untrusted text) "), text)
+    line("")

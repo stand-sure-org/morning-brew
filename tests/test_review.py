@@ -7,7 +7,7 @@ import pytest
 from builders import NOW, make_candidate, make_snapshot
 from fakes import FakeAudit, FakeBrew, FakeHolds, FakeLive
 from morning_brew.components import plan_components
-from morning_brew.domain import Hold, HoldKind, UpgradeResult
+from morning_brew.domain import BrewParseError, Hold, HoldKind, UpgradeResult
 from morning_brew.review import ReviewResult, review
 
 
@@ -406,3 +406,77 @@ def test_rules_see_the_fresh_snapshot() -> None:
         ask=Asker(["a", "y"]), say=env.out.append, now=NOW, run_id="r", rules=rules,
     )  # fmt: skip
     assert seen and seen[0] is env.brew.snapshots[0]
+
+
+# --- layout, details and styling ---------------------------------------------
+
+
+def test_items_are_numbered_and_separated_by_blank_lines() -> None:
+    env = two()
+    env.run(["d", "d"])
+    first = next(i for i, t in enumerate(env.out) if t.startswith("[1/2] awscli"))
+    second = next(i for i, t in enumerate(env.out) if t.startswith("[2/2] grype"))
+    assert env.out[first - 1] == "" and env.out[second - 1] == ""
+
+
+def test_blocked_by_is_shown_only_when_it_is_another_package() -> None:
+    env = Env(
+        [hold("awscli", blocked_by="aws-c-s3"), hold("grype", blocked_by="grype")]
+    )
+    env.run(["d", "d"])
+    assert [t.split() for t in env.out if "blocked" in t] == [
+        ["blocked:", "by", "aws-c-s3"]
+    ]
+
+
+def test_details_show_shared_deps_then_ask_again() -> None:
+    env = Env([hold("awscli")])
+    r = env.run(["o", "o", "o", "o", "d"])
+    text = "\n".join(env.out)
+    assert "Approving upgrades 3 packages together" in text
+    assert "aws-c-auth" in text and "1.0.0 -> 1.0.1" in text
+    assert r.deferred == ("awscli",)  # four looks did not use up the attempts
+    assert env.calls.count("brew.snapshot") == 1  # read once, then remembered
+
+
+def test_details_never_stand_in_for_the_fresh_snapshot_on_approve() -> None:
+    env = Env([hold("grype")])
+    env.run(["o", "a"])
+    assert env.calls.count("brew.snapshot") == 2
+    assert env.brew.upgrades == [("grype",)]
+
+
+def test_details_at_the_component_question_do_not_confirm_it() -> None:
+    env = Env([hold("awscli")])
+    env.run(["a", "o", "n"])
+    assert env.brew.upgrades == []
+    assert any("3 packages together" in t for t in env.out)
+    env = Env([hold("awscli")])
+    env.run(["a", "o", "y"])
+    assert len(env.brew.upgrades) == 1
+
+
+def test_unreadable_details_do_not_end_the_review() -> None:
+    env = Env([hold("grype")])
+
+    def broken() -> object:
+        raise BrewParseError("brew info exited 1")
+
+    env.brew.snapshot = broken  # type: ignore[assignment,method-assign]
+    r = env.run(["o", "d"])
+    assert any("Details unavailable" in t for t in env.out)
+    assert r.deferred == ("grype",)
+
+
+def test_paint_gets_roles_and_replaces_say() -> None:
+    env = Env([hold("grype")])
+    rows: list[list[tuple[str, str]]] = []
+    review(
+        env.holds, env.brew, plan_components, env.live, env.audit,
+        ask=script(["a"]), say=env.out.append, now=NOW, run_id="r",
+        paint=lambda spans: rows.append(list(spans)),
+    )  # fmt: skip
+    spans = [s for row in rows for s in row]
+    assert env.out == []
+    assert ("name", "grype") in spans
+    assert ("ok", "Upgraded: grype") in spans

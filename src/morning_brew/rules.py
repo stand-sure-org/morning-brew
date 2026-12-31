@@ -106,10 +106,10 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "R07",
-        lambda c, ctx: not c.has_arm64_bottle,
+        lambda c, ctx: not (c.has_arm64_bottle or c.prebuilt_arm64),
         Verdict.HOLD,
         HoldKind.DECIDED,
-        "R07 no arm64 bottle for {name}",
+        "R07 no arm64 bottle or recognized prebuilt arm64 download for {name}",
     ),
     Rule(
         "R08",
