@@ -37,8 +37,11 @@ class BrewCli:
         runner: CommandRunner,
         brew: str = "/opt/homebrew/bin/brew",
         sleep: Callable[[float], None] = time.sleep,
+        upgrade_runner: CommandRunner | None = None,
     ) -> None:
+        """``upgrade_runner`` runs only ``upgrade`` (review's live view)."""
         self._run = runner
+        self._upgrade_run = upgrade_runner or runner
         self._brew = brew
         self._sleep = sleep
 
@@ -122,7 +125,9 @@ class BrewCli:
         if not names:
             raise InvalidPackageName("refusing an upgrade with no package names")
         require_valid(names)
-        result = self._call(["upgrade", "--", *names], UPGRADE_TIMEOUT)
+        result = self._upgrade_run(
+            [self._brew, "upgrade", "--", *names], UPGRADE_TIMEOUT
+        )
         if result.returncode != 0 and _BUSY in result.stderr:
             raise BrewBusyError(tail_redacted(result.stderr, 500))
         ok = result.returncode == 0 and _PINNED_REFUSAL not in result.stderr

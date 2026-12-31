@@ -17,6 +17,7 @@ from pathlib import Path
 
 from morning_brew import launchd
 from morning_brew.brew.adapter import BrewCli
+from morning_brew.brew.live import LiveRunner
 from morning_brew.brew.runner import SubprocessRunner
 from morning_brew.cli import CliDeps, _emit
 from morning_brew.components import plan_components
@@ -52,6 +53,7 @@ from morning_brew.store.seen import FileSeenStore
 from morning_brew.store.stamp import FileStampStore
 from morning_brew.store.status import FileStatusStore
 from morning_brew.store.unjoinable import FileUnjoinableStore
+from morning_brew.terminal import Console, is_interactive, use_color
 
 # The first-party local-model adapter, not the banned PyPI client package; one
 # name per line so the witness's banned-dependency grep stays exact.
@@ -261,12 +263,19 @@ def build_deps(
 
     def do_review() -> int:
         now = clock()
+        # Scheduled runs never get here: colour and the live view are only for
+        # an owner at a terminal, and only `brew upgrade` is shown live.
+        paint = Console(sys.stdout).line if use_color(sys.stdout, os.environ) else None
+        review_brew = brew
+        if runner is None and is_interactive(sys.stdin, sys.stdout, os.environ):
+            live_run = LiveRunner(child_env(os.environ), sys.stdin.fileno(), sys.stdout)
+            review_brew = BrewCli(run, upgrade_runner=live_run)
         # [I7] the run lock is held for the whole interactive review
         return locked_review(
             ports.lock,
             lambda: review(
                 holds=holds,
-                brew=brew,
+                brew=review_brew,
                 components=plan_components,
                 live=live,
                 audit=audit,
@@ -276,6 +285,7 @@ def build_deps(
                 run_id=_run_id("review", now),
                 self_deps=ports.self_deps,
                 rules=review_rules,
+                paint=paint,
             ),
             _emit,
         )

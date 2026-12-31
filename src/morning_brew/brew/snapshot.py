@@ -3,6 +3,7 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from morning_brew.brew.prebuilt import is_prebuilt_arm64
 from morning_brew.domain import BrewParseError, Candidate, Kind, Snapshot
 from morning_brew.versions import classify_bump, newest_installed
 
@@ -21,13 +22,17 @@ def _newest_entry(entry: Mapping[str, Any], newest: str | None) -> Mapping[str, 
     return installed[-1]
 
 
-def _deps_of(entry: Mapping[str, Any]) -> tuple[str, ...]:
+def _deps_of(entry: Mapping[str, Any], direct: bool = False) -> tuple[str, ...]:
     item = _newest_entry(
         entry,
         newest_installed([i.get("version", "") for i in entry.get("installed") or []]),
     )
     deps = item.get("runtime_dependencies") or []
-    return tuple(d["full_name"] for d in deps if d.get("full_name"))
+    return tuple(
+        d["full_name"]
+        for d in deps
+        if d.get("full_name") and (not direct or d.get("declared_directly"))
+    )
 
 
 def _has_arm64_bottle(entry: Mapping[str, Any]) -> bool:
@@ -92,6 +97,7 @@ def build_snapshot(
                 disabled=bool(entry.get("disabled")),
                 pinned=bool(item.get("pinned")) or bool(entry.get("pinned")),
                 service_status=service_map.get(name),
+                prebuilt_arm64=is_prebuilt_arm64(entry),
             )
         )
 
@@ -133,4 +139,5 @@ def build_snapshot(
         services=service_map,
         installed_names=frozenset(formulae),
         unjoinable_casks=tuple(unjoinable_casks),
+        direct_deps={n: _deps_of(e, direct=True) for n, e in formulae.items()},
     )

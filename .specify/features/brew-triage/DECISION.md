@@ -1,5 +1,9 @@
 # DECISION: brew-triage
 
+**Version:** 1.2 (Prebuilt binaries)
+**Date:** 2026-12-31
+**Changes:** Added D25.
+
 **Version:** 1.1 (Post-Delphi)
 **Date:** 2026-11-17
 **Changes:** Decision table updated for Delphi outcomes and owner decisions O1-O4; scope tightened (casks report-only); added "Post-Delphi changes" and v1.1 candidates.
@@ -51,6 +55,7 @@ Observed workload (2026-11-17, Homebrew 7.0.14): 21-22 formulae and 1 cask outda
 | D22 | Caveat diffing before any model | PANEL | New (baseline seeded at setup is DESIGNER) |
 | D23 | Decided vs transient holds; reconcile; 48 h dead-man; hold aging | PANEL | New |
 | D24 | Golden set (~25-30), shadow mode ~10 runs, ship gate 0 false approves | PANEL | New |
+| D25 | A bottle-less formula from a trusted tap passes R07 when it plainly downloads a prebuilt arm64 or universal macOS binary; source builds and unclear cases stay HOLD. All later rules (live, major, soak, caveats) still apply. Accepted risk: such binaries can upgrade without a review | USER (2026-12-31) | New; every installed non-core formula (44 of 44) had no bottle, so R07 held them all |
 
 ## 4. Approaches considered
 
