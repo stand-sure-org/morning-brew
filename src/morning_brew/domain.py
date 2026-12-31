@@ -1,7 +1,7 @@
 """Domain types shared by the orchestrator and every adapter."""
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal, Protocol
@@ -52,6 +52,8 @@ class Candidate:
     disabled: bool
     pinned: bool
     service_status: str | None
+    # No bottle, but the formula downloads a prebuilt arm64 macOS binary (D25).
+    prebuilt_arm64: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +66,8 @@ class Snapshot:
     installed_names: frozenset[str]
     # Casks among ``unjoinable``: report-only, so they never degrade a run.
     unjoinable_casks: tuple[str, ...] = ()
+    # ``dep_graph`` is transitive; this holds only directly declared ones.
+    direct_deps: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

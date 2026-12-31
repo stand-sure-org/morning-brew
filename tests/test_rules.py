@@ -52,6 +52,25 @@ def test_rule(overrides, verdict, rule):
     assert rule in d.reason
 
 
+def test_prebuilt_arm64_download_passes_r07_but_no_other_rule():
+    def rule(ctx=CTX, **kw):
+        c = make_candidate(has_arm64_bottle=False, prebuilt_arm64=True, **kw)
+        return evaluate(c, ctx).rule_id
+
+    unsoaked = make_ctx(first_seen=lambda n, c: None)
+    assert rule() == "R12"
+    assert rule(tap="some/tap") == "R06"  # an untrusted tap is still held
+    assert rule(full_name="vectordotdev/brew/vector") == "R08"
+    assert rule(bump=Bump.MAJOR) == "R09"
+    assert rule(unsoaked) == "R10"
+    assert rule(bump=Bump.ZERO_MAJOR_MINOR) == "R11"
+
+
+def test_r07_reason_does_not_claim_there_is_no_arm64_build():
+    reason = evaluate(make_candidate(has_arm64_bottle=False), CTX).reason
+    assert reason == "R07 no arm64 bottle or recognized prebuilt arm64 download for pkg"
+
+
 def test_hold_kinds():
     assert evaluate(make_candidate("-x"), CTX).hold_kind is HoldKind.TRANSIENT
     assert evaluate(make_candidate(disabled=True), CTX).hold_kind is HoldKind.DECIDED
