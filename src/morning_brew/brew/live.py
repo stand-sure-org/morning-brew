@@ -52,7 +52,7 @@ class _View:
         if not line:
             return
         self._lines.append(line)
-        if line.startswith("==>"):
+        if line.startswith(("==>", "\u2714")):  # a step, or a finished download
             self._step = line.removeprefix("==>").strip()
 
     def draw(self, elapsed: float) -> None:

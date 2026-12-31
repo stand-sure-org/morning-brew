@@ -102,6 +102,15 @@ def test_toggle_replays_hidden_output_then_hides_again(term, tmp_path, key):
     assert termios.tcgetattr(term.slave) == before
 
 
+def test_finished_downloads_on_stderr_count_as_steps(term):
+    code = (
+        "import sys,time\n"
+        "print('\u2714\ufe0e Bottle jq (1.8.2)', file=sys.stderr); time.sleep(0.5)\n"
+    )
+    term.runner()(py(code), 6)
+    term.wait_for("\u2714\ufe0e Bottle jq".encode())
+
+
 def test_streams_stay_separate_and_large_output_does_not_block(term):
     code = (
         "import sys\n"
