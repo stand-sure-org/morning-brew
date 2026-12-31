@@ -339,7 +339,7 @@ fi
         stub_body=stub_body,
     )
     assert err == ""
-    assert trust_eq_joined == ["--trust=bufbuild/buf"]
+    assert trust_eq_joined == ["bufbuild/buf"]
 
     untrust, err = _run_bash_complete(
         tmp_path, ["morning-brew", "setup", "--untrust", ""], 3, stub_body=stub_body
@@ -355,6 +355,120 @@ def test_bash_completion_is_silent_when_helper_fails(tmp_path):
     )
     assert out == []
     assert err == ""
+
+
+def _available_bashes() -> list[str]:
+    found: list[str] = []
+    for candidate in ("/bin/bash", "/opt/homebrew/bin/bash", shutil.which("bash")):
+        if candidate and Path(candidate).is_file() and candidate not in found:
+            found.append(candidate)
+    return found
+
+
+@pytest.mark.parametrize("bash_bin", _available_bashes())
+def test_bash_pty_versioned_packages_and_equals_flags(tmp_path, bash_bin):
+    """Real PTY with --norc so default COMP_WORDBREAKS (containing @ and =) applies."""
+    import pty
+    import select
+    import time
+
+    script_file = tmp_path / "morning-brew.bash"
+    script_file.write_text(render_completion("bash", _parser()), encoding="utf-8")
+
+    stub = tmp_path / "morning-brew"
+    stub.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "_complete" ] && [ "$2" = "packages" ]; then\n'
+        "    for p in tcl-tk@8 python@3.13 redis; do\n"
+        '        case "$p" in "$3"*) printf "%s\\n" "$p" ;; esac\n'
+        "    done\n"
+        'elif [ "$1" = "_complete" ] && [ "$2" = "taps-trust" ]; then\n'
+        "    for t in bufbuild/buf; do\n"
+        '        case "$t" in "$3"*) printf "%s\\n" "$t" ;; esac\n'
+        "    done\n"
+        'elif [ "$1" = "_complete" ] && [ "$2" = "taps-untrust" ]; then\n'
+        "    for t in charmbracelet/tap; do\n"
+        '        case "$t" in "$3"*) printf "%s\\n" "$t" ;; esac\n'
+        "    done\n"
+        "fi\n",
+        encoding="utf-8",
+    )
+    stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.environ.clear()
+        os.environ["PATH"] = f"{tmp_path}:/usr/bin:/bin"
+        os.environ["HOME"] = str(tmp_path)
+        os.environ["PS1"] = "$ "
+        os.environ["TERM"] = "dumb"
+        os.execv(bash_bin, [bash_bin, "--norc", "--noprofile"])
+
+    def send(data: bytes, wait_s: float = 0.25, *, stop_on: bytes | None = None) -> str:
+        os.write(fd, data)
+        chunks: list[bytes] = []
+        deadline = time.monotonic() + wait_s
+        while time.monotonic() < deadline:
+            ready, _, _ = select.select([fd], [], [], 0.02)
+            if ready:
+                try:
+                    chunk = os.read(fd, 65536)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                if stop_on is not None and stop_on in b"".join(chunks):
+                    break
+        return b"".join(chunks).decode("utf-8", errors="replace")
+
+    def complete_line(typed: str) -> str:
+        send(f"{typed}\t".encode(), wait_s=0.25)
+        # Echo the completed line via a comment so we read exact buffer contents.
+        out = send(b"\x01#BUF:\r", wait_s=0.3, stop_on=b"\n$ ")
+        for line in out.splitlines():
+            if "#BUF:" in line:
+                return line.split("#BUF:", 1)[1]
+        return out
+
+    try:
+        send(f"source {script_file}\n".encode(), wait_s=0.3, stop_on=b"\n$ ")
+        # Before @
+        assert complete_line("morning-brew explain tcl-tk") == (
+            "morning-brew explain tcl-tk@8 "
+        )
+        # Right after @ (no double prefix, not empty)
+        assert complete_line("morning-brew explain tcl-tk@") == (
+            "morning-brew explain tcl-tk@8 "
+        )
+        # Partial version text after @
+        assert complete_line("morning-brew explain python@3.1") == (
+            "morning-brew explain python@3.13 "
+        )
+        # Already has a versioned package -> must not suggest a second package
+        assert complete_line("morning-brew explain python@3.13 ") == (
+            "morning-brew explain python@3.13 "
+        )
+        # --trust=<TAB> (empty after '=') and --trust=buf<TAB>
+        assert complete_line("morning-brew setup --trust=") == (
+            "morning-brew setup --trust=bufbuild/buf "
+        )
+        assert complete_line("morning-brew setup --trust=buf") == (
+            "morning-brew setup --trust=bufbuild/buf "
+        )
+        assert complete_line("morning-brew setup --untrust=") == (
+            "morning-brew setup --untrust=charmbracelet/tap "
+        )
+        assert complete_line("morning-brew setup --untrust=charm") == (
+            "morning-brew setup --untrust=charmbracelet/tap "
+        )
+    finally:
+        try:
+            os.write(fd, b"exit\n")
+        except OSError:
+            pass
+        os.close(fd)
+        os.waitpid(pid, 0)
 
 
 # --- CLI fast path (never calls build_deps / brew / fnox) ---------------------
