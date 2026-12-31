@@ -1,5 +1,9 @@
 # DESIGN: brew-triage
 
+**Version:** 1.3 (Prebuilt binaries, review UX)
+**Date:** 2026-12-31
+**Changes:** From DECISION 1.2, SPEC 1.3: rule 7 accepts prebuilt arm64 downloads (D25).
+
 **Version:** 1.2 (Post-final-review fixes)
 **Date:** 2026-11-18
 **Changes:** R55: shadow holds are retried once per day and do not degrade the run (section 10, section 7 item 5). R56: live mode without a gate pass falls back to shadow with an urgent anomaly. I1: post-gate failures are recorded degraded attempts; audit is written before the verify snapshot. I6: unjoinable names are transient holds that degrade the run. R57: weekly digest via the normal notifier.
@@ -85,7 +89,7 @@ Verdict set: UPGRADE-ELIGIBLE, HOLD, SKIP, DEFER, REPORT, GREY. A package-level 
 4. `disabled` -> HOLD.
 5. Self-dependency of the tool (fnox, python of the tool's venv, brew itself) -> REPORT "upgrade manually"; its component is DEFER (the tool never upgrades what it runs on in-run).
 6. Non-core tap and not in `trusted_taps` -> HOLD. `trusted_taps` is seeded once at `install`/setup by the owner.
-7. No arm64 bottle (empty or missing `bottle`) -> HOLD.
+7. No arm64 bottle (empty or missing `bottle`) and no recognized prebuilt arm64 download -> HOLD (D25). Recognized means: no build dependencies, a plain HTTPS download that is not a source archive, and a file name with both a macOS token and an arm64/universal token. Anything unclear is held.
 8. In the live-process set (section 8), or in the runtime-dependency closure of a live-process member -> HOLD.
 9. Major bump -> HOLD. `unparseable`, `deprecated`, high-dependent dependency (10 or more installed dependents) -> HOLD (fixed outcomes need no model).
 10. Soak: current version first seen less than `min_age_days` (default 3) ago -> DEFER. Applies to all packages.
@@ -223,7 +227,7 @@ src/morning_brew/
 
 ## 16. Security notes and blast radius
 
-- Models can only add risk, except one narrow path: Claude (L3) may turn a GREY member into ELIGIBLE, and only when the member already passed every deterministic rule (not live-process, trusted tap, arm64 bottle, not major, soaked at least `min_age_days`, not self-dependency, component otherwise clean), the `suspicious_text` flag is clear, all risk booleans are false and the coverage check passes, and only after the ship gate and shadow period. No model can turn a HOLD, SKIP, DEFER or REPORT into UPGRADE.
+- Models can only add risk, except one narrow path: Claude (L3) may turn a GREY member into ELIGIBLE, and only when the member already passed every deterministic rule (not live-process, trusted tap, arm64 bottle or recognized prebuilt download, not major, soaked at least `min_age_days`, not self-dependency, component otherwise clean), the `suspicious_text` flag is clear, all risk booleans are false and the coverage check passes, and only after the ship gate and shadow period. No model can turn a HOLD, SKIP, DEFER or REPORT into UPGRADE.
 - The worst case from a misled or injected L3 is therefore the upgrade of one soaked, rule-clean package whose caveats changed or whose version is 0.x minor. That is a narrower surface than the rules-only UPGRADE class (revision/patch/minor with no flags), which involves no model at all and is the larger exposure.
 - A hallucinating local classifier can only produce extra holds (observed E5).
 - Untrusted text never reaches subprocess args, notification strings (except sanitized and control-stripped), or logs unsanitized. The API key is never in the environment, plist, config, or logs.
