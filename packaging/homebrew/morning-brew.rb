@@ -3,8 +3,8 @@ class MorningBrew < Formula
 
   desc "Launchd-driven triage of Homebrew upgrades"
   homepage "https://github.com/stand-sure-org/morning-brew"
-  url "https://files.pythonhosted.org/packages/source/m/morning-brew/morning_brew-0.1.0.tar.gz"
-  sha256 "REPLACE_WITH_PYPI_SDIST_SHA256"
+  url "https://files.pythonhosted.org/packages/a2/aa/b6a38f7814a503ba144ed87340e9af8baa322549bd5cc07ab32557eb0e5f/morning_brew-0.2.0.tar.gz"
+  sha256 "92094b8bca99b4dc94ed2bfebf5eb838516744b56955f4558a9bd7077037a522"
   license "Apache-2.0"
 
   depends_on "rust" => :build
