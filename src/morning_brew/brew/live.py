@@ -16,7 +16,7 @@ import termios
 import threading
 import time
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import TextIO
 
 from morning_brew.brew.runner import (
@@ -118,7 +118,8 @@ def _key_mode(fd: int) -> Iterator[None]:
         yield
     finally:
         # FLUSH: an impatient key press must never answer the next prompt.
-        termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
+        with suppress(termios.error):  # the terminal itself may be gone
+            termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
 
 
 @contextmanager
@@ -210,7 +211,12 @@ class LiveRunner:
                         break
                 for key, _ in sel.select(_TICK_S):
                     fd = key.fd
-                    data = os.read(fd, 65536)
+                    try:
+                        data = os.read(fd, 65536)
+                    except OSError:
+                        if fd != self._stdin:
+                            raise
+                        data = b""  # terminal gone: no more keys, brew goes on
                     if fd != self._stdin:
                         pipes[fd].feed(data, final=not data)
                         if not data:

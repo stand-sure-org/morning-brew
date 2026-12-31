@@ -60,6 +60,12 @@ def test_prebuilt(url):
         # only a directory or the query names the platform
         "https://example.com/darwin-arm64/tool.tar.gz",
         "https://example.com/tool.tar.gz?os=darwin&arch=arm64",
+        # another system, architecture or a source marker outweighs a match
+        GH + "x/mac-tool/releases/download/v1/mac-tool-linux-arm64.tar.gz",
+        "https://example.com/tool_darwin_amd64_all.tar.gz",
+        "https://example.com/tool-darwin-x86_64-all.tar.gz",
+        "https://example.com/tool-darwin-arm64-src.tar.gz",
+        "https:///tool-darwin-arm64",
         # substrings are not tokens
         "https://example.com/machine-arm64.tar.gz",
         # not HTTPS
@@ -69,6 +75,10 @@ def test_prebuilt(url):
 )
 def test_not_prebuilt(url):
     assert not is_prebuilt_arm64(entry(url))
+
+
+def test_a_fat_binary_naming_both_architectures_passes():
+    assert is_prebuilt_arm64(entry("https://example.com/tool-darwin-x86_64-arm64.zip"))
 
 
 def test_build_dependencies_mean_a_source_build():

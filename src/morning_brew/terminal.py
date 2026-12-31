@@ -23,11 +23,14 @@ _STYLES = {
 
 
 def use_color(stream: TextIO, env: Mapping[str, str]) -> bool:
-    return (
-        stream.isatty()
-        and not env.get("NO_COLOR")
-        and env.get("TERM", "") not in ("", "dumb")
-    )
+    try:
+        return (
+            stream.isatty()
+            and not env.get("NO_COLOR")
+            and env.get("TERM", "") not in ("", "dumb")
+        )
+    except ValueError:  # a closed stream
+        return False
 
 
 def is_interactive(stdin: TextIO, stdout: TextIO, env: Mapping[str, str]) -> bool:

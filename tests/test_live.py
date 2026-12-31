@@ -232,3 +232,21 @@ def test_busy_is_still_recognized_through_the_live_runner(term, tmp_path):
         BrewCli(
             lambda *a, **k: None, brew=str(brew), upgrade_runner=term.runner()
         ).upgrade(["x"])
+
+
+def test_losing_the_keyboard_does_not_stop_brew(term, monkeypatch):
+    real = os.read
+
+    def read(fd, n):
+        if fd == term.slave:
+            raise OSError(5, "Input/output error")
+        return real(fd, n)
+
+    monkeypatch.setattr("morning_brew.brew.live.os.read", read)
+    t, box = in_thread(
+        lambda: term.runner()(py("import time; time.sleep(0.5); print('done')"), 6)
+    )
+    time.sleep(0.1)
+    term.press(b"o")
+    t.join(8)
+    assert box == [CommandResult(0, "done\n", "")]

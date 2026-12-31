@@ -12,7 +12,12 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 _MACOS = frozenset({"darwin", "macos", "osx", "mac"})
-_ARM = frozenset({"arm64", "aarch64", "universal", "universal2", "all"})
+_ARM = frozenset({"arm64", "aarch64", "universal", "universal2"})
+_X86 = frozenset({"amd64", "x86", "x64", "i386", "i686", "386", "intel"})
+_OTHER = frozenset(
+    {"linux", "windows", "win", "win32", "win64", "freebsd", "openbsd", "netbsd"}
+    | {"solaris", "sunos", "android", "ios", "src", "source", "sources"}
+)
 # "nounzip" is an ordinary download of a bare binary; anything else is a VCS.
 _PLAIN_DOWNLOADS = (None, "nounzip")
 _SEPARATORS = re.compile(r"[^a-z0-9]+")
@@ -34,8 +39,11 @@ def is_prebuilt_arm64(entry: Mapping[str, Any]) -> bool:
         parts = urlsplit(url)
     except ValueError:
         return False
-    if parts.scheme != "https" or "/archive/" in parts.path:
+    if parts.scheme != "https" or not parts.netloc or "/archive/" in parts.path:
         return False
     name = unquote(parts.path.rsplit("/", 1)[-1]).lower()
     tokens = set(_SEPARATORS.split(name))
-    return bool(tokens & _MACOS) and bool(tokens & _ARM)
+    if not tokens & _MACOS or tokens & _OTHER:
+        return False
+    # "all" means every architecture only when no Intel name narrows it.
+    return bool(tokens & _ARM) or ("all" in tokens and not tokens & _X86)
