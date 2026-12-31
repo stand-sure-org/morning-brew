@@ -98,12 +98,14 @@ class MorningBrew < Formula
 
   def install
     virtualenv_install_with_resources
+    generate_completions_from_executable(bin/"morning-brew", "completion")
   end
 
   def caveats
     <<~EOS
       To complete setup:
-        1. Store your Anthropic key in ~/.config/morning-brew/fnox.toml (via `fnox set ANTHROPIC_API_KEY`).
+        1. Store your Anthropic key in ~/.config/morning-brew/fnox.toml
+           (via `fnox set ANTHROPIC_API_KEY`).
         2. Run `morning-brew setup` to confirm trusted taps and seed caveat hashes.
         3. Run `morning-brew install` to install and bootstrap the LaunchAgent.
     EOS
@@ -111,5 +113,6 @@ class MorningBrew < Formula
 
   test do
     assert_match "morning-brew", shell_output("#{bin}/morning-brew --help")
+    assert_match "_morning_brew", shell_output("#{bin}/morning-brew completion bash")
   end
 end
