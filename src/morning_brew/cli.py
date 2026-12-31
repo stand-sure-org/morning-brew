@@ -12,6 +12,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from morning_brew.completion import (
+    COMPLETE_KINDS,
+    SUPPORTED_SHELLS,
+    complete_candidates,
+    default_state_dir,
+    render_completion,
+)
 from morning_brew.config import Config
 from morning_brew.domain import (
     EXIT_ERROR,
@@ -92,9 +99,17 @@ def _valid_name(name: str) -> bool:
     return bool(_NAME.fullmatch(name)) and not name.startswith("-") and ".." not in name
 
 
+def _completion_state_dir() -> Path:
+    return default_state_dir()
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="morning-brew")
-    sub = p.add_subparsers(dest="command", required=True)
+    sub = p.add_subparsers(
+        dest="command",
+        required=True,
+        metavar="{run,status,explain,review,install,uninstall,eval,setup,completion}",
+    )
     run = sub.add_parser("run", help="run one triage-and-upgrade pass")
     run.add_argument("--dry-run", action="store_true")
     sub.add_parser("status", help="show the last run summary")
@@ -137,6 +152,11 @@ def _parser() -> argparse.ArgumentParser:
         metavar="TAP",
         help="remove a tap (owner/repo) from trusted_taps.json (repeatable)",
     )
+    comp = sub.add_parser("completion", help="print a shell completion script")
+    comp.add_argument("shell", choices=SUPPORTED_SHELLS)
+    dyn = sub.add_parser("_complete")
+    dyn.add_argument("kind", choices=COMPLETE_KINDS)
+    dyn.add_argument("prefix", nargs="?", default="")
     return p
 
 
@@ -388,11 +408,21 @@ def main(
     *,
     deps_factory: Callable[[], CliDeps] | None = None,
 ) -> int:
-    _configure_logging()
+    parser = _parser()
     try:
-        args = _parser().parse_args(argv)
+        args = parser.parse_args(argv)
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else EXIT_USAGE
+    if args.command == "completion":
+        _emit(render_completion(args.shell, parser).rstrip("\n"))
+        return EXIT_OK
+    if args.command == "_complete":
+        for item in complete_candidates(
+            args.kind, args.prefix, state_dir=_completion_state_dir()
+        ):
+            _emit(item)
+        return EXIT_OK
+    _configure_logging()
     if deps_factory is None:
         from morning_brew.wiring import build_deps  # lazy: built in T24
 

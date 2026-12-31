@@ -75,6 +75,7 @@ def render_formula(
 
   def install
     virtualenv_install_with_resources
+    generate_completions_from_executable(bin/"morning-brew", "completion")
   end
 
   def caveats
@@ -89,6 +90,7 @@ def render_formula(
 
   test do
     assert_match "morning-brew", shell_output("#{{bin}}/morning-brew --help")
+    assert_match "_morning_brew", shell_output("#{{bin}}/morning-brew completion bash")
   end
 end
 """
