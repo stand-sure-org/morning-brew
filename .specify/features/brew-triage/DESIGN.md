@@ -2,7 +2,7 @@
 
 **Version:** 1.3 (Prebuilt binaries, review UX)
 **Date:** 2026-12-31
-**Changes:** From DECISION 1.2, SPEC 1.3: rule 7 accepts prebuilt arm64 downloads (D25).
+**Changes:** From DECISION 1.2, SPEC 1.3: rule 7 accepts prebuilt arm64 downloads (D25). Review UX (FR-080, FR-082): `terminal.py` is the only source of colour escapes and strips every span; `brew/live.py` runs only review's `brew upgrade`, keeping stdout and stderr separate.
 
 **Version:** 1.2 (Post-final-review fixes)
 **Date:** 2026-11-18
