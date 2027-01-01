@@ -1,7 +1,36 @@
 # morning-brew
 
-A launchd-driven Python tool that upgrades only the clearly safe Homebrew
-formulae and tells you about the rest.
+**Keep Homebrew fresh every morning without breaking the things you are running.**
+
+Run `brew upgrade` blindly and one day it replaces the database you are using.
+Avoid it and your tools fall months behind. morning-brew takes the middle way:
+once a day it upgrades the formulae that are clearly safe, and holds the rest
+with a reason so you can decide.
+
+- **New versions wait first.** Nothing upgrades until 3 days after the tool
+  first sees it, so other people find the bad releases.
+- **Running services are left alone.** So are major versions and taps you don't
+  trust.
+- **You always know why.** `morning-brew explain <pkg>` shows how a package was
+  decided, and `morning-brew review` walks you through what is held.
+- **AI has to earn its place.** Claude can judge only the unclear cases, and its
+  answers change nothing until it passes a test that you label.
+
+It runs on macOS. The [project page](https://standsure.io/morning-brew.html)
+has the short tour.
+
+```mermaid
+flowchart LR
+    B["brew has a<br/>new version"] --> R{"Rules:<br/>3 days old? not running?<br/>trusted? not a major jump?"}
+    R -->|all clear| U["Upgraded"]
+    R -->|no| H["Held, with a reason"]
+    R -->|only the caveat changed| C["Claude judges<br/>(records only, in shadow mode)"]
+    C --> H
+    C -.->|in live mode, if approved| U
+    H --> Y["You: morning-brew review"]
+```
+
+## How it decides
 
 Rules decide first. A formula upgrades only when it has soaked for 3 days
 (`min_age_days`) since the tool first saw the new version and the rules find
@@ -15,9 +44,24 @@ recorded second opinion and never decides anything.
 
 ## Install
 
+With Homebrew:
+
+```sh
+brew install stand-sure-org/tap/morning-brew
+```
+
+Or from a clone of this repository:
+
 ```sh
 uv sync --frozen --extra claude
-fnox set ANTHROPIC_API_KEY          # run inside the repo
+source .venv/bin/activate           # puts morning-brew on your PATH
+```
+
+Then, either way, with [fnox](https://fnox.jdx.dev) installed to hold
+your Anthropic key:
+
+```sh
+fnox set ANTHROPIC_API_KEY          # where to run it: see "Put the key" below
 morning-brew setup                  # confirm trusted taps, seed caveat hashes
 morning-brew install --dry-run      # preview the LaunchAgent plist
 morning-brew install
@@ -35,13 +79,15 @@ morning-brew install
   changes, use `morning-brew setup --list`, `--trust owner/repo`, or
   `--untrust owner/repo`.
 
-- Put the key in the repo's `fnox.toml` with `fnox set`. The tool fetches it
-  with `fnox get --config <repo>/fnox.toml`, because a launchd job has no
+- Put the key in `fnox.toml` with `fnox set`. In a clone that is the repo's own
+  `fnox.toml`, so run it inside the repo. With Homebrew it is
+  `~/.config/morning-brew/fnox.toml`, so run it in that folder. The tool fetches
+  the key with `fnox get --config <that file>`, because a launchd job has no
   working directory (spike S4). The key is never put in the plist, the
   environment, the config or the logs.
 - `install` writes `~/Library/LaunchAgents/com.morningbrew.run.plist` and
-  bootstraps it. The agent runs `<repo>/.venv/bin/morning-brew run` every
-  `start_interval` seconds (default 3600). A run does nothing before the earliest hour (`earliest_hour`,
+  bootstraps it. The agent runs `morning-brew run` (`<repo>/.venv/bin/morning-brew`
+  in a clone) every `start_interval` seconds (default 3600). A run does nothing before the earliest hour (`earliest_hour`,
   default 7) and completes at most once per local day.
 - Logs go to `~/Library/Logs/morning-brew/` (`stdout.log`, `stderr.log`).
 - `morning-brew run --dry-run` decides and records nothing mutating.
@@ -74,7 +120,7 @@ rejected (`state_dir` cannot be set here). A missing file means defaults.
 | `claude_key_name` | `"ANTHROPIC_API_KEY"` |
 | `stale_hold_days` | `14` |
 | `quiet_hours` | `[22, 7]` |
-| `fnox_config` | unset (defaults to `<repo>/fnox.toml`) |
+| `fnox_config` | unset (defaults to `<repo>/fnox.toml` in a clone, otherwise `~/.config/morning-brew/fnox.toml`) |
 | `notify_command` | unset (a non-empty argv list, run for urgent alerts) |
 
 Notes:
@@ -188,7 +234,8 @@ prints it under "Run these yourself" as the exact command, for example:
 brew upgrade -- fnox python@3.13
 ```
 
-Run it yourself, then `uv sync --frozen --extra claude` if the Python changed.
+Run it yourself. In a clone, also run `uv sync --frozen --extra claude` if the
+Python changed.
 
 ## Rollback
 
@@ -209,8 +256,8 @@ still on disk.
   restart or login.
 - The Claude key may be a 7-day key. When it expires the run raises an
   urgent anomaly ("claude auth failure"). Replace it with
-  `fnox set ANTHROPIC_API_KEY` inside the repo. Until then grey cases stay
-  held for a later run.
+  `fnox set ANTHROPIC_API_KEY`, in the same folder as before. Until then grey
+  cases stay held for a later run.
 
 ## Recovery
 
